@@ -1,0 +1,54 @@
+name: generate profile assets
+
+on:
+  schedule:
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: write
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: generate stat cards
+        run: node scripts/gen-stats.mjs --out dist
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: update README (contributions, projects)
+        run: node scripts/gen-readme.mjs README.md
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: push to output branch
+        uses: crazy-max/ghaction-github-pages@v4
+        with:
+          target_branch: output
+          build_dir: dist
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # main is kept as a single commit: the README refresh and any manual
+      # edit are folded into one fresh commit, so the file history stays short.
+      - name: keep main as one commit
+        run: |
+          if git diff --quiet README.md && ! git rev-parse -q --verify HEAD^ >/dev/null; then
+            echo "main is already one commit and README is unchanged"; exit 0
+          fi
+          base=$(git rev-parse HEAD)
+          git config user.name "chevgan"
+          git config user.email "55073929+chevgan@users.noreply.github.com"
+          git checkout --orphan squashed
+          git add README.md
+          git commit -m "profile"
+          git push --force-with-lease=main:$base origin squashed:main
